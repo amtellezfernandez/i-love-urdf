@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.2 - 2026-12-26
+
+- Resolve named and inline visual materials, including RGBA and texture references, in Node and browser builds.
+- Preserve unresolved material references for mesh-native colors.
+- Include the MJCF and USD export improvements from main.
+
 ## 1.1.1 - 2026-06-09
 
 - exported the Node DOM runtime and mesh bundling helpers as public package subpaths

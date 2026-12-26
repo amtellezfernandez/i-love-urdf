@@ -13,6 +13,7 @@ export const parseURDF = browserLib.parseURDF;
 export const serializeURDF = browserLib.serializeURDF;
 export const parseLinkData = browserLib.parseLinkData;
 export const parseLinkDataFromDocument = browserLib.parseLinkDataFromDocument;
+export const resolveVisualMaterial = browserLib.resolveVisualMaterial;
 export const parseSensors = browserLib.parseSensors;
 export const parseSensorsFromDocument = browserLib.parseSensorsFromDocument;
 export const parseJointAxesFromDocument = browserLib.parseJointAxesFromDocument;

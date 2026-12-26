@@ -1,7 +1,7 @@
 export { coerceIluSharedLoadedSource, coerceIluSharedSessionSnapshot, getIluSharedSessionGitHubSource, ILU_SHARED_SESSION_SCHEMA, ILU_SHARED_SESSION_SCHEMA_VERSION, type IluSharedLoadedSource, type IluSharedLoadedSourceKind, type IluSharedSessionGitHubSource, type IluSharedSessionSnapshot, } from "./session/sharedSessionContract";
 export { buildIluAssemblyStudioUrl, coerceIluAssemblySessionSnapshot, ILU_ASSEMBLY_SESSION_SCHEMA, ILU_ASSEMBLY_SESSION_SCHEMA_VERSION, type IluAssemblySessionRobot, type IluAssemblySessionSnapshot, type IluAssemblySessionSource, } from "./session/assemblySessionContract";
 export { parseURDF, serializeURDF, type ParsedURDF, } from "./parsing/urdfParser";
-export { parseLinkData, parseLinkDataFromDocument, type CollisionData, type InertialData, type LinkData, type OriginData, type VisualData, } from "./parsing/parseLinkData";
+export { parseLinkData, parseLinkDataFromDocument, resolveVisualMaterial, type CollisionData, type InertialData, type LinkData, type OriginData, type VisualData, } from "./parsing/parseLinkData";
 export { parseSensors, parseSensorsFromDocument, type ParsedSensor, type SensorNoise, } from "./parsing/parseSensors";
 export { parseJointAxesFromDocument, parseJointAxesFromURDF, type JointAxisInfo, type JointAxisMap, } from "./parsing/parseJointAxis";
 export { getJointLimits, parseJointLimitsFromDocument, parseJointLimitsFromURDF, type JointLimitInfo, type JointLimits, } from "./parsing/parseJointLimits";

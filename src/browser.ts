@@ -26,6 +26,7 @@ export {
 export {
   parseLinkData,
   parseLinkDataFromDocument,
+  resolveVisualMaterial,
   type CollisionData,
   type InertialData,
   type LinkData,

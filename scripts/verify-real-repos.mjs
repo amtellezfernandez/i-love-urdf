@@ -317,7 +317,7 @@ const bitbotsRepo = cloneRepo({
   url: "https://github.com/bit-bots/bitbots_meta.git",
   branch: "main",
 });
-const bitbotsEntryPath = "src/bitbots_robot/wolfgang_description/urdf/robot.urdf";
+const bitbotsEntryPath = "src/bitbots_robot/piplus_description/urdf/pi_plus_22dof.urdf.xacro";
 const bitbotsInspection = runCliJson([
   "inspect-repo",
   "--local",
@@ -329,17 +329,19 @@ assert(
   bitbotsInspection.primaryCandidatePath === bitbotsEntryPath,
   "Bit-Bots primary candidate changed"
 );
-const bitbotsUrdfPath = path.join(tempRoot, "wolfgang.urdf");
+const bitbotsUrdfPath = path.join(tempRoot, "pi-plus.urdf");
 runCli([
   "load-source",
   "--path",
   bitbotsRepo,
   "--entry",
   bitbotsEntryPath,
+  "--python",
+  xacroRuntime.pythonExecutable,
   "--out",
   bitbotsUrdfPath,
 ]);
-requireValidUrdf(bitbotsUrdfPath, "Bit-Bots Wolfgang");
-requireHealthCheckPass(bitbotsUrdfPath, "Bit-Bots Wolfgang", { strict: false });
+requireValidUrdf(bitbotsUrdfPath, "Bit-Bots Pi Plus");
+requireHealthCheckPass(bitbotsUrdfPath, "Bit-Bots Pi Plus", { strict: false });
 
 log("all real-repo checks passed");

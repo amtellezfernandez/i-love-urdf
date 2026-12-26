@@ -38,6 +38,13 @@ export interface LinkData {
     collisions: CollisionData[];
     inertial: InertialData | null;
 }
+type VisualRgba = [number, number, number, number];
+export declare function resolveVisualMaterial(visual: Element): {
+    name: string;
+    color: string;
+    rgba: VisualRgba;
+    texture: string;
+};
 export declare function parseLinkData(urdfContent: string, linkName: string): LinkData | null;
 export declare function parseLinkDataFromDocument(xmlDoc: Document, linkName: string): LinkData | null;
 export {};

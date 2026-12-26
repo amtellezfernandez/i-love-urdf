@@ -3,6 +3,7 @@
  * Parses all visual, collision, and inertial elements from a link
  */
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.resolveVisualMaterial = resolveVisualMaterial;
 exports.parseLinkData = parseLinkData;
 exports.parseLinkDataFromDocument = parseLinkDataFromDocument;
 const urdfParser_1 = require("./urdfParser");
@@ -57,47 +58,36 @@ function parseGeometry(geometry) {
     }
     return { type: null, params: {} };
 }
-function parseMaterial(visual, xmlDoc) {
-    const material = visual.querySelector("material");
-    if (!material) {
-        return { name: null, color: null, texture: null };
-    }
-    const materialName = material.getAttribute("name");
-    // Check for inline color
-    const inlineColor = material.querySelector("color");
-    if (inlineColor) {
-        const rgba = inlineColor.getAttribute("rgba");
-        if (rgba) {
-            const [r, g, b] = rgba.split(" ").map(parseFloat);
-            const hex = `#${Math.round(r * 255).toString(16).padStart(2, '0')}${Math.round(g * 255).toString(16).padStart(2, '0')}${Math.round(b * 255).toString(16).padStart(2, '0')}`;
-            const texture = material.querySelector("texture")?.getAttribute("filename") || null;
-            return { name: materialName, color: hex, texture };
-        }
-    }
-    const inlineTexture = material.querySelector("texture")?.getAttribute("filename") || null;
-    // Check for referenced material
-    if (materialName) {
-        const materialDef = xmlDoc.querySelector(`material[name="${materialName}"]`);
-        if (materialDef) {
-            const color = materialDef.querySelector("color");
-            if (color) {
-                const rgba = color.getAttribute("rgba");
-                if (rgba) {
-                    const [r, g, b] = rgba.split(" ").map(parseFloat);
-                    const hex = `#${Math.round(r * 255).toString(16).padStart(2, '0')}${Math.round(g * 255).toString(16).padStart(2, '0')}${Math.round(b * 255).toString(16).padStart(2, '0')}`;
-                    const texture = materialDef.querySelector("texture")?.getAttribute("filename") || inlineTexture;
-                    return { name: materialName, color: hex, texture };
-                }
-            }
-            const texture = materialDef.querySelector("texture")?.getAttribute("filename") || inlineTexture;
-            if (texture) {
-                return { name: materialName, color: null, texture };
-            }
-        }
-    }
-    return { name: materialName, color: null, texture: inlineTexture };
+function readColor(material) {
+    const raw = material.querySelector("color")?.getAttribute("rgba")?.trim();
+    if (!raw)
+        return null;
+    const values = raw.split(/\s+/).map(Number);
+    if (values.length < 3 || values.length > 4 || values.some(value => !Number.isFinite(value)))
+        return null;
+    const [r, g, b, alpha = 1] = values.map(value => Math.min(1, Math.max(0, value)));
+    return [r, g, b, alpha];
 }
-function parseLinkDataFromElement(link, xmlDoc) {
+function resolveVisualMaterial(visual) {
+    const materials = (0, urdfParser_1.getDirectChildrenByTag)(visual, "material");
+    const robot = visual.ownerDocument.querySelector("robot");
+    const definitions = robot ? (0, urdfParser_1.getDirectChildrenByTag)(robot, "material") : [];
+    let name = null;
+    let rgba = null;
+    let texture = null;
+    for (const material of materials) {
+        const reference = material.getAttribute("name")?.trim() || null;
+        name ?? (name = reference);
+        const definition = reference && definitions.find(node => node.getAttribute("name")?.trim() === reference);
+        rgba ?? (rgba = readColor(material) ?? (definition ? readColor(definition) : null));
+        texture ?? (texture = material.querySelector("texture")?.getAttribute("filename")?.trim()
+            || (definition ? definition.querySelector("texture")?.getAttribute("filename")?.trim() : null)
+            || null);
+    }
+    const color = rgba ? "#" + rgba.slice(0, 3).map(value => Math.round(value * 255).toString(16).padStart(2, "0")).join("") : null;
+    return { name, color, rgba, texture };
+}
+function parseLinkDataFromElement(link) {
     const linkName = link.getAttribute("name");
     if (!linkName)
         return null;
@@ -110,7 +100,7 @@ function parseLinkDataFromElement(link, xmlDoc) {
             return;
         const origin = parseOrigin(visual);
         const geometryData = parseGeometry(geometry);
-        const material = parseMaterial(visual, xmlDoc);
+        const material = resolveVisualMaterial(visual);
         visuals.push({
             origin,
             geometry: geometryData,
@@ -185,7 +175,7 @@ function parseLinkDataFromDocument(xmlDoc, linkName) {
         if (!link) {
             return null;
         }
-        const data = parseLinkDataFromElement(link, xmlDoc);
+        const data = parseLinkDataFromElement(link);
         if (!data) {
             return null;
         }
