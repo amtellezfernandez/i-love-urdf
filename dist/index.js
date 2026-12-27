@@ -76,3 +76,4 @@ __exportStar(require("./tasks/loadedSourceTasks"), exports);
 var commandCatalog_1 = require("./commands/commandCatalog");
 Object.defineProperty(exports, "TASK_FAMILIES", { enumerable: true, get: function () { return commandCatalog_1.TASK_FAMILIES; } });
 __exportStar(require("./pipelines/normalizeRobot"), exports);
+__exportStar(require("./kinematics/jointPose"), exports);

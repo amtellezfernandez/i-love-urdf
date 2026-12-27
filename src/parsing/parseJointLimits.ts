@@ -11,6 +11,7 @@ export interface JointLimitInfo {
   lower: number | null; // Lower limit if present, null if unlimited
   upper: number | null; // Upper limit if present, null if unlimited
   velocity?: number | null; // Velocity limit if present
+  effort?: number; // Positive finite effort limit if present
 }
 
 export interface JointLimits {
@@ -63,12 +64,17 @@ export function parseJointLimitsFromDocument(xmlDoc: Document): JointLimits {
     let lower: number | null = null;
     let upper: number | null = null;
     let velocity: number | null = null;
+    let effort: number | undefined;
 
     const limitTag = joint.querySelector("limit");
     if (limitTag) {
       const parsedVelocity = parseOptionalFloat(limitTag.getAttribute("velocity"));
       if (parsedVelocity !== null) {
         velocity = parsedVelocity;
+      }
+      const parsedEffort = Number(limitTag.getAttribute("effort"));
+      if (Number.isFinite(parsedEffort) && parsedEffort > 0) {
+        effort = parsedEffort;
       }
     }
 
@@ -79,6 +85,7 @@ export function parseJointLimitsFromDocument(xmlDoc: Document): JointLimits {
         lower: 0,
         upper: 0,
         velocity: velocity ?? 0,
+        ...(effort !== undefined ? { effort } : {}),
       };
       return;
     }
@@ -98,6 +105,7 @@ export function parseJointLimitsFromDocument(xmlDoc: Document): JointLimits {
         lower,
         upper,
         velocity,
+        ...(effort !== undefined ? { effort } : {}),
       };
       return;
     }
@@ -134,6 +142,7 @@ export function parseJointLimitsFromDocument(xmlDoc: Document): JointLimits {
       lower,
       upper,
       velocity,
+      ...(effort !== undefined ? { effort } : {}),
     };
   });
 

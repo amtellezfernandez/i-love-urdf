@@ -56,3 +56,4 @@ export * from "./xacro/xacroContract";
 export * from "./tasks/loadedSourceTasks";
 export { TASK_FAMILIES, type TaskFamilyDefinition, type TaskFamilyKey, } from "./commands/commandCatalog";
 export * from "./pipelines/normalizeRobot";
+export * from "./kinematics/jointPose";

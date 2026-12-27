@@ -48,11 +48,16 @@ function parseJointLimitsFromDocument(xmlDoc) {
         let lower = null;
         let upper = null;
         let velocity = null;
+        let effort;
         const limitTag = joint.querySelector("limit");
         if (limitTag) {
             const parsedVelocity = parseOptionalFloat(limitTag.getAttribute("velocity"));
             if (parsedVelocity !== null) {
                 velocity = parsedVelocity;
+            }
+            const parsedEffort = Number(limitTag.getAttribute("effort"));
+            if (Number.isFinite(parsedEffort) && parsedEffort > 0) {
+                effort = parsedEffort;
             }
         }
         // Fixed joints can't move
@@ -62,6 +67,7 @@ function parseJointLimitsFromDocument(xmlDoc) {
                 lower: 0,
                 upper: 0,
                 velocity: velocity ?? 0,
+                ...(effort !== undefined ? { effort } : {}),
             };
             return;
         }
@@ -77,6 +83,7 @@ function parseJointLimitsFromDocument(xmlDoc) {
                 lower,
                 upper,
                 velocity,
+                ...(effort !== undefined ? { effort } : {}),
             };
             return;
         }
@@ -111,6 +118,7 @@ function parseJointLimitsFromDocument(xmlDoc) {
             lower,
             upper,
             velocity,
+            ...(effort !== undefined ? { effort } : {}),
         };
     });
     return limits;

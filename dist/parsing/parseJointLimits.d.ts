@@ -8,6 +8,7 @@ export interface JointLimitInfo {
     lower: number | null;
     upper: number | null;
     velocity?: number | null;
+    effort?: number;
 }
 export interface JointLimits {
     [jointName: string]: JointLimitInfo;

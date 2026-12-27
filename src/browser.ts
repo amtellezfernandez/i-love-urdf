@@ -60,6 +60,11 @@ export {
   type JointValueRange,
 } from "./validation/jointValueConversion";
 export {
+  clampJointValue,
+  resolveJointPose,
+  type JointPoseDefinition,
+} from "./kinematics/jointPose";
+export {
   parseJointHierarchy,
   parseJointHierarchyFromDocument,
   type JointHierarchyNode,

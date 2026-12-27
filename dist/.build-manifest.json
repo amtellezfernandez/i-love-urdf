@@ -113,6 +113,8 @@
     "gallery/studioThumbnailNode.js",
     "index.d.ts",
     "index.js",
+    "kinematics/jointPose.d.ts",
+    "kinematics/jointPose.js",
     "mesh/collisionAutoFit.d.ts",
     "mesh/collisionAutoFit.js",
     "mesh/fixMeshPaths.d.ts",

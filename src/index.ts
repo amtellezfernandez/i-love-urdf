@@ -75,3 +75,4 @@ export {
   type TaskFamilyKey,
 } from "./commands/commandCatalog";
 export * from "./pipelines/normalizeRobot";
+export * from "./kinematics/jointPose";
