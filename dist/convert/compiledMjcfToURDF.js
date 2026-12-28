@@ -228,6 +228,7 @@ function convertCompiledMJCFToURDF(model, structure, qpos = model.qpos0) {
                 const orientation = multiplyQuats(bodyQuat, rotation);
                 for (const [suffix, axis] of [["yaw", "0 0 1"], ["pitch", "0 1 0"], ["roll", "1 0 0"]]) {
                     const name = uniqueName(`${jointName}_${suffix}`, suffix, usedJointNames);
+                    jointNames[`joint/${jointId}/${suffix}`] = name;
                     const next = suffix === "roll" ? child : uniqueName(`${name}_link`, suffix, usedLinkNames);
                     if (next !== child)
                         links.push(`<link name="${next}"/>`);
@@ -245,8 +246,7 @@ function convertCompiledMJCFToURDF(model, structure, qpos = model.qpos0) {
                 throw new Error(`Compiled MJCF joint ${item?.name ?? jointId} has an invalid axis.`);
             const axisLength = Math.hypot(...axis);
             const normalizedAxis = axis.map((value) => value / axisLength);
-            const qposAddress = finiteAt(model.jnt_qposadr, jointId);
-            const qpos0 = qposAddress === undefined ? undefined : finiteAt(model.qpos0, qposAddress);
+            const qpos0 = finiteAt(model.qpos0, model.jnt_qposadr[jointId]);
             const initialValue = qpos0 ?? (typeof item?.initialValue === "number" && Number.isFinite(item.initialValue) ? item.initialValue : 0);
             if (qpos0 === undefined && item?.initialValue === undefined)
                 warnings.push(`Joint "${jointName}" has no finite qpos0; using zero reference.`);

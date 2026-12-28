@@ -11,11 +11,9 @@ const MESH = 7;
 
 function makeCompiledModel({ bodies, joints = [], geoms = [], meshes = [] }) {
   const qpos0 = [];
-  let qposAddress = 0;
   const jointQpos = joints.map((joint) => {
-    const address = qposAddress;
+    const address = qpos0.length;
     qpos0.push(...(joint.qpos0 ?? (joint.type === FREE ? [0, 0, 0, 1, 0, 0, 0] : joint.type === BALL ? [1, 0, 0, 0] : [0])));
-    qposAddress = qpos0.length;
     return address;
   });
   const model = {
@@ -308,7 +306,12 @@ test("ball axes share a pivot and retain the live orientation without stealing s
   const convert = pose => browserLib.convertCompiledMJCFToURDF(model, structure, pose);
   const result = convert([1, 1, 0, 0, 0.4]);
   const doc = parseOutput(result);
-  assert.deepEqual(result.jointNames, { "joint/1": "socket_yaw" });
+  // Initializing these offsets later would look like a new edit and discard pending Redo.
+  const mapped = lib.remapJointPose({ "joint/1": 0.4 }, result.jointNames, {}, {
+    entries: [{ joint: "joint/1", before: 0.4, after: 0.8 }], cursor: 0,
+  });
+  assert.deepEqual(mapped.jointValues, { socket_yaw: 0.4, socket_yaw_2: 0, socket_pitch: 0, socket_roll: 0 });
+  assert.deepEqual(mapped.dragHistory, { entries: [{ joint: "socket_yaw", before: 0.4, after: 0.8 }], cursor: 0 });
   const axes = ["socket_yaw_2", "socket_pitch", "socket_roll"].map(name => doc.querySelector(`joint[name="${name}"]`));
   assert.deepEqual(axes.map(j => j.getAttribute("type")), Array(3).fill("continuous"));
   assert.deepEqual(axes.map(j => j.querySelector("axis").getAttribute("xyz")), ["0 0 1", "0 1 0", "1 0 0"]);
