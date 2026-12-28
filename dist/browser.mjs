@@ -25,6 +25,7 @@ export const convertJointValueWithPlan = browserLib.convertJointValueWithPlan;
 export const JOINT_VALUE_CONVERSION_PARAMS = browserLib.JOINT_VALUE_CONVERSION_PARAMS;
 export const resolveJointValueConversionPlan = browserLib.resolveJointValueConversionPlan;
 export const clampJointValue = browserLib.clampJointValue;
+export const remapJointPose = browserLib.remapJointPose;
 export const resolveJointPose = browserLib.resolveJointPose;
 export const parseJointHierarchy = browserLib.parseJointHierarchy;
 export const parseJointHierarchyFromDocument = browserLib.parseJointHierarchyFromDocument;

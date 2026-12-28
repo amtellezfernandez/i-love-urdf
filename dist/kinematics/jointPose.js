@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.clampJointValue = clampJointValue;
 exports.resolveJointPose = resolveJointPose;
+exports.remapJointPose = remapJointPose;
 const TYPES = new Set(["revolute", "prismatic", "continuous", "fixed"]);
 const ownFinite = (object, key) => {
     if (!object || !Object.prototype.hasOwnProperty.call(object, key))
@@ -66,4 +67,56 @@ function resolveJointPose(joints, values = {}, previous = {}) {
     for (const id of byId.keys())
         resolve(id);
     return Object.fromEntries(result);
+}
+/** Remap a native joint-path pose and drag history to URDF joint names. */
+function remapJointPose(values = {}, jointNames = {}, jointScales = {}, history) {
+    const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+    const pose = isRecord(values) ? values : {};
+    const names = isRecord(jointNames) ? jointNames : {};
+    const scales = isRecord(jointScales) ? jointScales : {};
+    const scaleFor = (path) => {
+        return Object.prototype.hasOwnProperty.call(scales, path) ? ownFinite(scales, path) : 1;
+    };
+    const remapEntry = (path, value) => {
+        if (typeof path !== "string" || typeof value !== "number" || !Number.isFinite(value))
+            return;
+        const joint = names[path];
+        const scale = scaleFor(path);
+        if (typeof joint !== "string" || !joint.trim() || scale === undefined)
+            return;
+        const scaled = value * scale;
+        if (!Number.isFinite(scaled))
+            return;
+        return { joint, value: scaled };
+    };
+    const jointValues = {};
+    for (const [path, joint] of Object.entries(names)) {
+        const hasValue = Object.prototype.hasOwnProperty.call(pose, path);
+        const value = hasValue ? ownFinite(pose, path) : 0;
+        const mapped = typeof joint === "string" ? remapEntry(path, value) : undefined;
+        if (mapped)
+            Object.defineProperty(jointValues, mapped.joint, { value: mapped.value, enumerable: true, configurable: true, writable: true });
+    }
+    if (!isRecord(history)) {
+        return { jointValues };
+    }
+    const historyEntries = history.entries;
+    const historyCursor = history.cursor;
+    if (!Array.isArray(historyEntries) || typeof historyCursor !== "number" || !Number.isInteger(historyCursor) ||
+        historyCursor < 0 || historyCursor > historyEntries.length)
+        return { jointValues };
+    const entries = [];
+    let cursor = 0;
+    historyEntries.forEach((entry, index) => {
+        if (!isRecord(entry))
+            return;
+        const mappedBefore = remapEntry(entry.joint, entry.before);
+        const mappedAfter = remapEntry(entry.joint, entry.after);
+        if (!mappedBefore || !mappedAfter || mappedBefore.joint !== mappedAfter.joint)
+            return;
+        entries.push({ joint: mappedBefore.joint, before: mappedBefore.value, after: mappedAfter.value });
+        if (index < historyCursor)
+            cursor++;
+    });
+    return { jointValues, dragHistory: { entries, cursor } };
 }

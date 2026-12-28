@@ -86,3 +86,58 @@ test("resolveJointPose breaks mimic cycles with each joint's own fallback pose",
     cycleB: -2,
   });
 });
+
+test("remapJointPose converts native paths and scales values, defaulting absent joints to zero", () => {
+  assert.deepEqual(lib.remapJointPose(
+    { "/World/shoulder": 0.5, "/World/slider": 0.2, "/World/bad": Number.NaN, "/extra": 9 },
+    {
+      "/World/shoulder": "shoulder_joint",
+      "/World/slider": "slide_joint",
+      "/World/missing": "missing_joint",
+      "/World/bad": "bad_joint",
+    },
+    { "/World/slider": 100 }
+  ), {
+    jointValues: { shoulder_joint: 0.5, slide_joint: 20, missing_joint: 0 },
+  });
+});
+
+test("remapJointPose scales history and preserves the cursor across filtered entries", () => {
+  const history = {
+    entries: [
+      { joint: "/World/slider", before: 0.1, after: 0.25 },
+      { joint: "/missing", before: 1, after: 2 },
+      { joint: "/World/shoulder", before: -0.5, after: 0.5 },
+      { joint: "/World/bad", before: Number.NaN, after: 1 },
+      { joint: "/World/slider", before: 0.25, after: 0.4 },
+    ],
+    cursor: 3,
+  };
+
+  assert.deepEqual(lib.remapJointPose(
+    { "/World/slider": 0.2, "/World/shoulder": 0.5, "/World/bad": Number.NaN },
+    { "/World/slider": "slide_joint", "/World/shoulder": "shoulder_joint", "/World/bad": "bad_joint" },
+    { "/World/slider": 100 },
+    history
+  ), {
+    jointValues: { slide_joint: 20, shoulder_joint: 0.5 },
+    dragHistory: {
+      entries: [
+        { joint: "slide_joint", before: 10, after: 25 },
+        { joint: "shoulder_joint", before: -0.5, after: 0.5 },
+        { joint: "slide_joint", before: 25, after: 40 },
+      ],
+      cursor: 2,
+    },
+  });
+});
+
+test("remapJointPose safely omits malformed history and invalid scales", () => {
+  assert.deepEqual(lib.remapJointPose(
+    { "/joint": 1, "/bad-scale": 2 },
+    { "/joint": "joint", "/bad-scale": "bad_scale_joint" },
+    { "/bad-scale": Number.POSITIVE_INFINITY },
+    { entries: [{ joint: "/joint", before: 0, after: 1 }], cursor: 4 }
+  ), { jointValues: { joint: 1 } });
+  assert.deepEqual(lib.remapJointPose({}, {}, {}, { entries: "bad", cursor: 0 }), { jointValues: {} });
+});

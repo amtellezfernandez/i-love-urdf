@@ -7,6 +7,12 @@ export type JointPoseDefinition = {
   readonly mimic?: { readonly joint: string; readonly multiplier?: number | null; readonly offset?: number | null } | null;
 };
 type PoseValues = Readonly<Record<string, number | null | undefined>>;
+export type JointDragHistory = {
+  entries: { joint: string; before: number; after: number }[];
+  cursor: number;
+};
+
+type RemapRecord = Readonly<Record<string, unknown>>;
 const TYPES = new Set(["revolute", "prismatic", "continuous", "fixed"]);
 const ownFinite = (object: object | undefined, key: string): number | undefined => {
   if (!object || !Object.prototype.hasOwnProperty.call(object, key)) return;
@@ -56,4 +62,57 @@ export function resolveJointPose(joints: readonly JointPoseDefinition[], values:
   };
   for (const id of byId.keys()) resolve(id);
   return Object.fromEntries(result);
+}
+
+/** Remap a native joint-path pose and drag history to URDF joint names. */
+export function remapJointPose(
+  values: Readonly<Record<string, number>> = {},
+  jointNames: Readonly<Record<string, string>> = {},
+  jointScales: Readonly<Record<string, number>> = {},
+  history?: JointDragHistory
+): { jointValues: Record<string, number>; dragHistory?: JointDragHistory } {
+  const isRecord = (value: unknown): value is RemapRecord =>
+    value !== null && typeof value === "object" && !Array.isArray(value);
+  const pose = isRecord(values) ? values : {};
+  const names = isRecord(jointNames) ? jointNames : {};
+  const scales = isRecord(jointScales) ? jointScales : {};
+  const scaleFor = (path: string): number | undefined => {
+    return Object.prototype.hasOwnProperty.call(scales, path) ? ownFinite(scales, path) : 1;
+  };
+  const remapEntry = (path: unknown, value: unknown): { joint: string; value: number } | undefined => {
+    if (typeof path !== "string" || typeof value !== "number" || !Number.isFinite(value)) return;
+    const joint = names[path];
+    const scale = scaleFor(path);
+    if (typeof joint !== "string" || !joint.trim() || scale === undefined) return;
+    const scaled = value * scale;
+    if (!Number.isFinite(scaled)) return;
+    return { joint, value: scaled };
+  };
+
+  const jointValues: Record<string, number> = {};
+  for (const [path, joint] of Object.entries(names)) {
+    const hasValue = Object.prototype.hasOwnProperty.call(pose, path);
+    const value = hasValue ? ownFinite(pose, path) : 0;
+    const mapped = typeof joint === "string" ? remapEntry(path, value) : undefined;
+    if (mapped) Object.defineProperty(jointValues, mapped.joint, { value: mapped.value, enumerable: true, configurable: true, writable: true });
+  }
+
+  if (!isRecord(history)) {
+    return { jointValues };
+  }
+  const historyEntries = history.entries;
+  const historyCursor = history.cursor;
+  if (!Array.isArray(historyEntries) || typeof historyCursor !== "number" || !Number.isInteger(historyCursor) ||
+      historyCursor < 0 || historyCursor > historyEntries.length) return { jointValues };
+  const entries: JointDragHistory["entries"] = [];
+  let cursor = 0;
+  historyEntries.forEach((entry, index) => {
+    if (!isRecord(entry)) return;
+    const mappedBefore = remapEntry(entry.joint, entry.before);
+    const mappedAfter = remapEntry(entry.joint, entry.after);
+    if (!mappedBefore || !mappedAfter || mappedBefore.joint !== mappedAfter.joint) return;
+    entries.push({ joint: mappedBefore.joint, before: mappedBefore.value, after: mappedAfter.value });
+    if (index < historyCursor) cursor++;
+  });
+  return { jointValues, dragHistory: { entries, cursor } };
 }

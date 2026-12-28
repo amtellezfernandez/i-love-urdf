@@ -61,7 +61,9 @@ export {
 } from "./validation/jointValueConversion";
 export {
   clampJointValue,
+  remapJointPose,
   resolveJointPose,
+  type JointDragHistory,
   type JointPoseDefinition,
 } from "./kinematics/jointPose";
 export {
