@@ -243,6 +243,14 @@ export {
   type UsdUpAxis,
 } from "./convert/urdfToUSD";
 export {
+  convertCompiledMJCFToURDF,
+  type CompiledMJCFConversionResult,
+  type CompiledMJCFJoint,
+  type CompiledMJCFLink,
+  type CompiledMJCFModel,
+  type CompiledMJCFStructure,
+} from "./convert/compiledMjcfToURDF";
+export {
   buildOrientationMappingRotation,
   applyGlobalRotation,
   applyOrientationToRobot,

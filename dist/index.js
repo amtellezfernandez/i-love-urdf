@@ -46,6 +46,7 @@ __exportStar(require("./transforms/assemblySpec"), exports);
 __exportStar(require("./transforms/mergeUrdfs"), exports);
 __exportStar(require("./transforms/replaceSubrobot"), exports);
 __exportStar(require("./convert/urdfToMJCF"), exports);
+__exportStar(require("./convert/compiledMjcfToURDF"), exports);
 __exportStar(require("./convert/urdfToUSD"), exports);
 __exportStar(require("./convert/urdfToXacro"), exports);
 __exportStar(require("./formats/extensionSupport"), exports);

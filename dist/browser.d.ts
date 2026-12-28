@@ -32,6 +32,7 @@ export { replaceSubrobotInUrdf, type ReplaceSubrobotOptions, type ReplaceSubrobo
 export { renameJointInUrdf, renameLinkInUrdf, setJointAxisInUrdf, updateJointLimitsInUrdf, updateJointOriginInUrdf, updateJointTypeInUrdf, updateJointVelocityInUrdf, } from "./transforms/urdfEditing";
 export { updateJointLinksInUrdf, updateMaterialColorInUrdf, } from "./transforms/urdfTransforms";
 export { convertURDFToUSD, createInlineUsdMeshPrim, createUsdStage, mapUrdfToUsdPrim, type ConvertURDFToUSDOptions, type CreateUsdStageOptions, type InlineUsdMesh, type InlineUsdMeshPrimOptions, type MapUrdfToUsdPrimOptions, type ResolvedUsdMesh, type URDFToUSDConversionResult, type UsdMeshResolveRequest, type UsdPrim, type UsdQuaternion, type UsdStage, type UsdUpAxis, } from "./convert/urdfToUSD";
+export { convertCompiledMJCFToURDF, type CompiledMJCFConversionResult, type CompiledMJCFJoint, type CompiledMJCFLink, type CompiledMJCFModel, type CompiledMJCFStructure, } from "./convert/compiledMjcfToURDF";
 export { buildOrientationMappingRotation, applyGlobalRotation, applyOrientationToRobot, rotateRobot90Degrees, type AxisSpec, } from "./utils/rotateRobot";
 export { rotateInertiaTensor, fixInertiaThresholds, type InertiaTensor, type Mat3, type Vec3, } from "./utils/rotationMath";
 export { isSafeMeshPath, normalizeMeshPath, normalizeMeshPathForMatch, parseMeshReference, resolvePackagePaths, type PackagePathMap, type MeshReference, } from "./mesh/meshPaths";

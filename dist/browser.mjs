@@ -81,6 +81,7 @@ export const convertURDFToUSD = browserLib.convertURDFToUSD;
 export const createInlineUsdMeshPrim = browserLib.createInlineUsdMeshPrim;
 export const createUsdStage = browserLib.createUsdStage;
 export const mapUrdfToUsdPrim = browserLib.mapUrdfToUsdPrim;
+export const convertCompiledMJCFToURDF = browserLib.convertCompiledMJCFToURDF;
 export const buildOrientationMappingRotation = browserLib.buildOrientationMappingRotation;
 export const applyGlobalRotation = browserLib.applyGlobalRotation;
 export const applyOrientationToRobot = browserLib.applyOrientationToRobot;

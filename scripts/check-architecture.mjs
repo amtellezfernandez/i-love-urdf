@@ -29,7 +29,9 @@ const BUDGETS = {
     envTouchFilesMax: 12,
   },
   failureSurface: {
-    totalSourceLinesMax: 41_500,
+    // The 41_500 baseline predates the shared compiled-MJCF-to-URDF converter;
+    // 700 lines cover its kinematics, inertials, and compiled geometry writer.
+    totalSourceLinesMax: 42_200,
     largestSourceFileLinesMax: 11_000,
     shellClusterLinesMax: 12_500,
     filesOver500LinesMax: 16,
