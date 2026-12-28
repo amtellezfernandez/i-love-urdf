@@ -37,6 +37,8 @@ export interface CompiledMJCFJoint {
 }
 
 export interface CompiledMJCFStructure {
+  /** Free-joint names retained for pose conversion; excluded from scalar joint controls. */
+  freeJointNames?: Readonly<Record<string, string>>;
   links: readonly CompiledMJCFLink[];
   joints: readonly CompiledMJCFJoint[];
 }
@@ -51,6 +53,7 @@ export interface CompiledMJCFConversionResult {
 type Vec3 = [number, number, number];
 type Quat = [number, number, number, number];
 
+const MJCF_FREE = 0;
 const MJCF_SLIDE = 2;
 const MJCF_HINGE = 3;
 
@@ -179,10 +182,17 @@ function structureJointValue(
   return readVec3(key === "axis" ? model.jnt_axis : model.jnt_pos, jointId * 3);
 }
 
-/** Convert a compiled MuJoCo model to URDF while retaining source paths for pose mapping. */
+function jointXml(name: string, type: string, parent: string, child: string, xyz: Vec3, quat: Quat, details = ""): string {
+  const rpy = quatToRpy(quat).map(formatNumber).join(" ");
+  return `<joint name="${escapeAttribute(name)}" type="${type}"><parent link="${escapeAttribute(parent)}"/><child link="${escapeAttribute(child)}"/><origin xyz="${formatVec3(xyz)}" rpy="${rpy}"/>${details}</joint>`;
+}
+
+/** Convert compiled MJCF. Free bases use the supplied qpos as their floating origin.
+ * Scalar joints retain their qpos0 reference and use jointNames for pose and history. */
 export function convertCompiledMJCFToURDF(
   model: CompiledMJCFModel,
-  structure: CompiledMJCFStructure
+  structure: CompiledMJCFStructure,
+  qpos: ArrayLike<number> = model.qpos0
 ): CompiledMJCFConversionResult {
   if (!Number.isSafeInteger(model.nbody) || model.nbody < 1 || !Number.isSafeInteger(model.njnt) || model.njnt < 0) {
     throw new Error("Compiled MJCF model has invalid body or joint counts.");
@@ -195,7 +205,8 @@ export function convertCompiledMJCFToURDF(
   const usedLinkNames = new Set<string>();
   const usedJointNames = new Set<string>();
   const linkNames = new Map<number, string>();
-  const bodyPivots = new Map<number, Vec3>();
+  const pivots = new Map<number, Vec3>();
+  const names: string[] = [];
   const bodyJoints = new Map<number, number[]>();
   const warnings: string[] = [];
   const meshAssets: Record<string, Uint8Array> = {};
@@ -212,8 +223,8 @@ export function convertCompiledMJCFToURDF(
 
   for (let jointId = 0; jointId < model.njnt; jointId++) {
     const type = finiteAt(model.jnt_type, jointId);
-    if (type !== MJCF_HINGE && type !== MJCF_SLIDE) {
-      throw new Error(`Compiled MJCF joint ${jointStructure.get(jointId)?.name ?? jointId} has unsupported type ${type ?? "unknown"}; only hinge and slide joints are supported.`);
+    if (type !== MJCF_FREE && type !== MJCF_HINGE && type !== MJCF_SLIDE) {
+      throw new Error(`Compiled MJCF joint ${jointStructure.get(jointId)?.name ?? jointId} has unsupported type ${type ?? "unknown"}; only free, hinge and slide joints are supported.`);
     }
     const bodyId = finiteAt(model.jnt_bodyid, jointId);
     if (bodyId === undefined || bodyId <= 0 || bodyId >= model.nbody) {
@@ -223,25 +234,24 @@ export function convertCompiledMJCFToURDF(
     ids.push(jointId);
     bodyJoints.set(bodyId, ids);
     const path = jointStructure.get(jointId)?.path ?? `joint/${jointId}`;
-    const sourceName = jointStructure.get(jointId)?.name ?? `joint_${jointId}`;
-    jointNames[path] = uniqueName(sourceName, `joint_${jointId}`, usedJointNames);
+    const sourceName = jointStructure.get(jointId)?.name ?? structure.freeJointNames?.[path] ?? `joint_${jointId}`;
+    names.push(uniqueName(sourceName, `joint_${jointId}`, usedJointNames));
+    if (type === MJCF_FREE) continue;
+    jointNames[path] = names[jointId];
+    const pivot = structureJointValue(jointStructure.get(jointId), model, jointId, "pivot");
+    if (!pivot) throw new Error(`Compiled MJCF joint ${sourceName} has an invalid pivot.`);
+    pivots.set(jointId, pivot);
   }
 
-  for (const [bodyId, jointIds] of bodyJoints) {
-    if (jointIds.length > 1) {
-      throw new Error(`Compiled MJCF body ${bodyId} has ${jointIds.length} joints; only one hinge or slide joint per body is supported.`);
-    }
-    const jointId = jointIds[0];
-    const joint = jointStructure.get(jointId);
-    const pivot = structureJointValue(joint, model, jointId, "pivot");
-    if (!pivot) throw new Error(`Compiled MJCF joint ${joint?.name ?? jointId} has an invalid pivot.`);
-    bodyPivots.set(bodyId, pivot);
-  }
-  bodyPivots.set(0, [0, 0, 0]);
-
+  // Only the last link carries the body geometry, inertia and child attachments.
+  const zero: Vec3 = [0, 0, 0];
+  const bodyPivot = (id: number) => {
+    const ids = bodyJoints.get(id);
+    return ids ? pivots.get(ids[ids.length - 1]) ?? zero : zero;
+  };
   const links: string[] = [];
   for (let bodyId = 0; bodyId < model.nbody; bodyId++) {
-    const pivot = bodyPivots.get(bodyId) ?? [0, 0, 0];
+    const pivot = bodyPivot(bodyId);
     const linkName = linkNames.get(bodyId)!;
     const inertial = inertiaXml(model, bodyId, pivot, linkName, warnings);
     const geometry = mjcfGeometry(model, bodyId, pivot, meshAssets, warnings);
@@ -251,62 +261,77 @@ export function convertCompiledMJCFToURDF(
   const joints: string[] = [];
   for (let bodyId = 1; bodyId < model.nbody; bodyId++) {
     const parentId = finiteAt(model.body_parentid, bodyId)!;
-    const bodyPosition = readVec3(model.body_pos, bodyId * 3);
-    const bodyQuat = readQuat(model.body_quat, bodyId * 4);
+    const ids = bodyJoints.get(bodyId) ?? [];
+    const bodyName = linkNames.get(bodyId)!;
+    let parent = linkNames.get(parentId)!;
+    let parentPivot = bodyPivot(parentId);
+    let bodyPosition = readVec3(model.body_pos, bodyId * 3);
+    let bodyQuat = readQuat(model.body_quat, bodyId * 4);
     if (!bodyPosition || !bodyQuat) throw new Error(`Compiled MJCF body ${bodyId} has an invalid transform.`);
-    const childPivot = bodyPivots.get(bodyId) ?? [0, 0, 0];
-    const parentPivot = bodyPivots.get(parentId) ?? [0, 0, 0];
-    const jointIds = bodyJoints.get(bodyId) ?? [];
-    if (jointIds.length === 0) {
-      const jointOrigin = subtract(add(bodyPosition, rotateByQuat(childPivot, bodyQuat)), parentPivot);
-      const originRpy = quatToRpy(bodyQuat);
-      if (originRpy.length !== 3 || !originRpy.every(Number.isFinite)) throw new Error(`Compiled MJCF body ${bodyId} has an invalid orientation.`);
-      const origin = `<origin xyz="${formatVec3(jointOrigin)}" rpy="${formatVec3([originRpy[0], originRpy[1], originRpy[2]])}"/>`;
-      const fixedName = uniqueName(`fixed_${linkNames.get(parentId)}_${linkNames.get(bodyId)}`, `fixed_${bodyId}`, usedJointNames);
-      joints.push(`<joint name="${escapeAttribute(fixedName)}" type="fixed"><parent link="${escapeAttribute(linkNames.get(parentId)!)}"/><child link="${escapeAttribute(linkNames.get(bodyId)!)}"/>${origin}</joint>`);
+    if (!ids.length) {
+      const fixed = uniqueName(`fixed_${parent}_${bodyName}`, `fixed_${bodyId}`, usedJointNames);
+      joints.push(jointXml(fixed, "fixed", parent, bodyName, subtract(bodyPosition, parentPivot), bodyQuat));
       continue;
     }
 
-    const jointId = jointIds[0];
-    const item = jointStructure.get(jointId);
-    const type = finiteAt(model.jnt_type, jointId)!;
-    const jointName = jointNames[item?.path ?? `joint/${jointId}`];
-    const axis = structureJointValue(item, model, jointId, "axis");
-    if (!axis || Math.hypot(...axis) < 1e-12) throw new Error(`Compiled MJCF joint ${item?.name ?? jointId} has an invalid axis.`);
-    const axisLength = Math.hypot(...axis);
-    const normalizedAxis = axis.map((value) => value / axisLength) as Vec3;
-    const qposAddress = finiteAt(model.jnt_qposadr, jointId);
-    const qpos0 = qposAddress === undefined ? undefined : finiteAt(model.qpos0, qposAddress);
-    const initialValue = qpos0 ?? (typeof item?.initialValue === "number" && Number.isFinite(item.initialValue) ? item.initialValue : 0);
-    if (qpos0 === undefined && item?.initialValue === undefined) warnings.push(`Joint "${jointName}" has no finite qpos0; using zero reference.`);
-    if (Math.abs(initialValue) > 1e-12) warnings.push(`Applied qpos0 reference compensation for joint "${jointName}".`);
-    const bodyQuatAtZero: Quat = type === MJCF_HINGE
-      ? multiplyQuats(bodyQuat, axisAngleQuat(normalizedAxis, -initialValue))
-      : bodyQuat;
-    const pivotAtZero = type === MJCF_SLIDE
-      ? subtract(childPivot, normalizedAxis.map((value) => value * initialValue) as Vec3)
-      : childPivot;
-    const jointOrigin = subtract(add(bodyPosition, rotateByQuat(pivotAtZero, bodyQuat)), parentPivot);
-    const originRpy = quatToRpy(bodyQuatAtZero);
-    if (originRpy.length !== 3 || !originRpy.every(Number.isFinite)) throw new Error(`Compiled MJCF joint ${jointName} has an invalid orientation.`);
-    const origin = `<origin xyz="${formatVec3(jointOrigin)}" rpy="${formatVec3([originRpy[0], originRpy[1], originRpy[2]])}"/>`;
+    // MuJoCo applies the body transform once, then each axis in the preceding moving frame.
+    for (const jointId of ids) {
+      const item = jointStructure.get(jointId);
+      const type = model.jnt_type[jointId];
+      const jointName = names[jointId];
+      if (type === MJCF_FREE) {
+        const address = model.jnt_qposadr[jointId];
+        if (parentId !== 0 || ids.length !== 1 || !Number.isInteger(address) || address < 0)
+          throw new Error(`Free joint ${jointName} must be the sole joint on a world child with a valid qpos address.`);
+        const position = readVec3(qpos, address);
+        const rotation = readQuat(qpos, address + 3);
+        if (!position || !rotation) throw new Error(`Invalid free joint qpos for ${jointName}: expected xyz and a nonzero wxyz quaternion.`);
+        joints.push(jointXml(jointName, "floating", parent, bodyName, position, rotation));
+        continue;
+      }
 
-    const lower = item?.lowerLimit;
-    const upper = item?.upperLimit;
-    const hasAnyLimit = lower !== undefined || upper !== undefined;
-    const validLimits = typeof lower === "number" && Number.isFinite(lower) &&
-      typeof upper === "number" && Number.isFinite(upper) && lower <= upper;
-    if (hasAnyLimit && !validLimits) warnings.push(`Omitted invalid limits for joint "${jointName}".`);
-    const jointType = type === MJCF_SLIDE ? "prismatic" : validLimits ? "revolute" : "continuous";
-    const limitFields = validLimits ? [
-      `lower="${formatNumber(lower)}"`,
-      `upper="${formatNumber(upper)}"`,
-    ] : [];
-    const effort = typeof item?.effort === "number" && Number.isFinite(item.effort) && item.effort > 0 ? item.effort : 0;
-    const velocity = typeof item?.velocity === "number" && Number.isFinite(item.velocity) && item.velocity > 0 ? item.velocity : 0;
-    limitFields.push(`effort="${formatNumber(effort)}"`, `velocity="${formatNumber(velocity)}"`);
-    const limit = `<limit ${limitFields.join(" ")}/>`;
-    joints.push(`<joint name="${escapeAttribute(jointName)}" type="${jointType}"><parent link="${escapeAttribute(linkNames.get(parentId)!)}"/><child link="${escapeAttribute(linkNames.get(bodyId)!)}"/>${origin}<axis xyz="${formatVec3(normalizedAxis)}"/>${limit}</joint>`);
+      const childPivot = pivots.get(jointId)!;
+      const last = jointId === ids[ids.length - 1];
+      const child = last ? bodyName : uniqueName(`${bodyName}_joint_${jointId}`, `link_${jointId}`, usedLinkNames);
+      if (!last) links.push(`<link name="${escapeAttribute(child)}"/>`);
+      const axis = structureJointValue(item, model, jointId, "axis");
+      if (!axis || Math.hypot(...axis) < 1e-12) throw new Error(`Compiled MJCF joint ${item?.name ?? jointId} has an invalid axis.`);
+      const axisLength = Math.hypot(...axis);
+      const normalizedAxis = axis.map((value) => value / axisLength) as Vec3;
+      const qposAddress = finiteAt(model.jnt_qposadr, jointId);
+      const qpos0 = qposAddress === undefined ? undefined : finiteAt(model.qpos0, qposAddress);
+      const initialValue = qpos0 ?? (typeof item?.initialValue === "number" && Number.isFinite(item.initialValue) ? item.initialValue : 0);
+      if (qpos0 === undefined && item?.initialValue === undefined) warnings.push(`Joint "${jointName}" has no finite qpos0; using zero reference.`);
+      if (Math.abs(initialValue) > 1e-12) warnings.push(`Applied qpos0 reference compensation for joint "${jointName}".`);
+      const bodyQuatAtZero: Quat = type === MJCF_HINGE
+        ? multiplyQuats(bodyQuat, axisAngleQuat(normalizedAxis, -initialValue))
+        : bodyQuat;
+      const pivotAtZero = type === MJCF_SLIDE
+        ? subtract(childPivot, normalizedAxis.map((value) => value * initialValue) as Vec3)
+        : childPivot;
+      const jointOrigin = subtract(add(bodyPosition, rotateByQuat(pivotAtZero, bodyQuat)), parentPivot);
+      const lower = item?.lowerLimit;
+      const upper = item?.upperLimit;
+      const hasAnyLimit = lower !== undefined || upper !== undefined;
+      const validLimits = typeof lower === "number" && Number.isFinite(lower) &&
+        typeof upper === "number" && Number.isFinite(upper) && lower <= upper;
+      if (hasAnyLimit && !validLimits) warnings.push(`Omitted invalid limits for joint "${jointName}".`);
+      const jointType = type === MJCF_SLIDE ? "prismatic" : validLimits ? "revolute" : "continuous";
+      const limitFields = validLimits ? [
+        `lower="${formatNumber(lower)}"`,
+        `upper="${formatNumber(upper)}"`,
+      ] : [];
+      const effort = typeof item?.effort === "number" && Number.isFinite(item.effort) && item.effort > 0 ? item.effort : 0;
+      const velocity = typeof item?.velocity === "number" && Number.isFinite(item.velocity) && item.velocity > 0 ? item.velocity : 0;
+      limitFields.push(`effort="${formatNumber(effort)}"`, `velocity="${formatNumber(velocity)}"`);
+      const limit = `<limit ${limitFields.join(" ")}/>`;
+      joints.push(jointXml(jointName, jointType, parent, child, jointOrigin, bodyQuatAtZero,
+        `<axis xyz="${formatVec3(normalizedAxis)}"/>${limit}`));
+      parent = child;
+      parentPivot = childPivot;
+      bodyPosition = zero;
+      bodyQuat = [1, 0, 0, 0];
+    }
   }
 
   const rootName = linkNames.get(0) ?? "world";

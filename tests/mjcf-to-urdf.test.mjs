@@ -132,6 +132,35 @@ test("converts generic compiled hinge and slide joints using describeModel paths
   assert.deepEqual(result.report, { warnings: [] });
 });
 
+test("chains multiple scalar joints on one body with distinct pivots and references", () => {
+  const { model, structure } = makeCompiledModel({
+    bodies: [
+      { name: "world", parentId: 0 },
+      { name: "arm", parentId: 0, mass: 2, inertia: [1, 1, 1] },
+      { name: "tool", parentId: 1 },
+    ],
+    joints: [
+      { name: "shoulder", bodyId: 1, type: HINGE, axis: [0, 0, 1], pivot: [0.1, 0, 0], range: [-2, 2], qpos0: [0.25] },
+      { name: "extension", bodyId: 1, type: SLIDE, axis: [1, 0, 0], pivot: [0.4, 0, 0], range: [0, 1], qpos0: [0.2] },
+      { name: "wrist", bodyId: 1, type: HINGE, axis: [0, 1, 0], pivot: [0.7, 0, 0], range: [-1, 1], qpos0: [-0.5] },
+    ],
+    geoms: [{ type: 6, bodyId: 1 }],
+  });
+
+  const result = browserLib.convertCompiledMJCFToURDF(model, structure);
+  const document = parseOutput(result);
+  const joints = ["shoulder", "extension", "wrist"].map((name) => document.querySelector(`joint[name="${name}"]`));
+  assert.deepEqual(joints.map((joint) => joint?.getAttribute("type")), ["revolute", "prismatic", "revolute"]);
+  assert.deepEqual(joints.map((joint) => joint?.querySelector("axis")?.getAttribute("xyz")), ["0 0 1", "1 0 0", "0 1 0"]);
+  assert.deepEqual(joints.map((joint) => joint?.querySelector("child")?.getAttribute("link")), ["arm_joint_0", "arm_joint_1", "arm"]);
+  assert.deepEqual(joints.map((joint) => joint?.querySelector("origin")?.getAttribute("xyz")), ["0.1 0 0", "0.1 0 0", "0.3 0 0"]);
+  assert.deepEqual(result.jointNames, { "joint/0": "shoulder", "joint/1": "extension", "joint/2": "wrist" });
+  assert.ok(document.querySelector('link[name="arm"] visual'));
+  assert.equal(document.querySelector('link[name="arm_joint_0"] visual'), null);
+  assert.equal(document.querySelector('link[name="arm_joint_1"] visual'), null);
+  assert.ok(document.querySelector('joint[type="fixed"] child[link="tool"]'));
+});
+
 test("preserves rotated body and pivot transforms in the child link frame", () => {
   const quarterTurn = Math.SQRT1_2;
   const { model, structure } = makeCompiledModel({
@@ -205,15 +234,41 @@ test("creates fixed joints for nested bodies without scalar joints", () => {
   assert.ok(document.querySelector('link[name="base"]'));
 });
 
-test("rejects unsupported compiled joint kinds with a clear error", () => {
+test("converts a free joint to a floating URDF joint and excludes it from jointNames", () => {
   const { model, structure } = makeCompiledModel({
-    bodies: [{ name: "world", parentId: 0 }, { name: "floating", parentId: 0 }],
-    joints: [{ name: "free_root", bodyId: 1, type: FREE }],
+    bodies: [
+      { name: "world", parentId: 0 },
+      { name: "floating", parentId: 0, mass: 1, inertia: [1, 1, 1] },
+    ],
+    joints: [{ name: "free_root", bodyId: 1, type: FREE, qpos0: [1, 2, 3, 1, 0, 0, 0] }],
   });
-  assert.throws(
-    () => browserLib.convertCompiledMJCFToURDF(model, structure),
-    /unsupported.*joint|joint.*unsupported|free/i,
-  );
+  const initial = parseOutput(browserLib.convertCompiledMJCFToURDF(model, structure));
+  const filtered = parseOutput(browserLib.convertCompiledMJCFToURDF(model, { ...structure, joints: [], freeJointNames: { "joint/0": "base" } }));
+  assert.equal(filtered.querySelector('joint[type="floating"]')?.getAttribute("name"), "base");
+  const initialJoint = initial.querySelector('joint[type="floating"]');
+  assert.deepEqual(initialJoint?.querySelector("origin")?.getAttribute("xyz"), "1 2 3");
+  assert.deepEqual(initialJoint?.querySelector("origin")?.getAttribute("rpy"), "0 0 0");
+  assert.deepEqual(browserLib.convertCompiledMJCFToURDF(model, structure).jointNames, {});
+
+  const liveQpos = [4, 5, 6, Math.SQRT1_2, 0, 0, Math.SQRT1_2];
+  const live = parseOutput(browserLib.convertCompiledMJCFToURDF(model, structure, liveQpos));
+  const liveJoint = live.querySelector('joint[type="floating"]');
+  assert.deepEqual(liveJoint?.querySelector("origin")?.getAttribute("xyz"), "4 5 6");
+  assert.ok(Math.abs(Number(liveJoint?.querySelector("origin")?.getAttribute("rpy")?.split(" ")[2]) - Math.PI / 2) < 1e-9);
+});
+
+test("rejects malformed free joint qpos and unsupported ball joints", () => {
+  const malformed = makeCompiledModel({
+    bodies: [{ name: "world", parentId: 0 }, { name: "floating", parentId: 0 }],
+    joints: [{ name: "free_root", bodyId: 1, type: FREE, qpos0: [0, 0, Number.NaN, 1, 0, 0, 0] }],
+  });
+  assert.throws(() => browserLib.convertCompiledMJCFToURDF(malformed.model, malformed.structure), /free|qpos|invalid/i);
+
+  const ball = makeCompiledModel({
+    bodies: [{ name: "world", parentId: 0 }, { name: "ball_link", parentId: 0 }],
+    joints: [{ name: "ball_joint", bodyId: 1, type: 1 }],
+  });
+  assert.throws(() => browserLib.convertCompiledMJCFToURDF(ball.model, ball.structure), /unsupported.*joint|joint.*unsupported|ball/i);
 });
 
 test("exports compiled mesh geometry as an STL asset", () => {
