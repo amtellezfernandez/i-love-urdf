@@ -31,8 +31,8 @@ function quatToRpy(q) {
     const [w, x, y, z] = q.slice(0, 4).map((value) => value / norm);
     const roll = Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y));
     const sinPitch = Math.max(-1, Math.min(1, 2 * (w * y - z * x)));
-    const pitch = Math.atan2(sinPitch, Math.sqrt(Math.max(0, 1 - sinPitch * sinPitch)));
-    const cosPitch = 1 - 2 * (x * x + y * y);
+    const cosPitch = Math.hypot(1 - 2 * (y * y + z * z), 2 * (w * z + x * y));
+    const pitch = Math.atan2(sinPitch, cosPitch);
     if (Math.abs(cosPitch) < 1e-8) {
         // At +/-90 degrees roll and yaw are coupled. Choosing yaw=0 preserves the
         // represented rotation and avoids unstable independent atan2 results.

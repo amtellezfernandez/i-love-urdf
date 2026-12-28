@@ -4,6 +4,7 @@ exports.convertCompiledMJCFToURDF = convertCompiledMJCFToURDF;
 const mjcfGeometry_1 = require("./mjcfGeometry");
 const urdfNames_1 = require("../utils/urdfNames");
 const MJCF_FREE = 0;
+const MJCF_BALL = 1;
 const MJCF_SLIDE = 2;
 const MJCF_HINGE = 3;
 const finiteAt = (values, index) => {
@@ -18,13 +19,11 @@ const readVec3 = (values, offset) => {
 };
 const readQuat = (values, offset) => {
     const w = finiteAt(values, offset);
-    const x = finiteAt(values, offset + 1);
-    const y = finiteAt(values, offset + 2);
-    const z = finiteAt(values, offset + 3);
-    if (w === undefined || x === undefined || y === undefined || z === undefined)
+    const xyz = readVec3(values, offset + 1);
+    if (w === undefined || !xyz)
         return;
-    const length = Math.hypot(w, x, y, z);
-    return length > 0 ? [w / length, x / length, y / length, z / length] : undefined;
+    const length = Math.hypot(w, ...xyz);
+    return length > 0 && Number.isFinite(length) ? [w, ...xyz].map(v => v / length) : undefined;
 };
 const rotateByQuat = ([x, y, z], [w, qx, qy, qz]) => {
     const tx = 2 * (qy * z - qz * y);
@@ -51,11 +50,6 @@ const formatNumber = (value) => {
     return value.toFixed(12).replace(/(\.\d*?[1-9])0+$/, "$1").replace(/\.0+$/, "");
 };
 const formatVec3 = (value) => value.map(formatNumber).join(" ");
-const escapeAttribute = (value) => value
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
 const parsePathId = (path, kind) => {
     if (typeof path !== "string")
         return;
@@ -65,16 +59,12 @@ const parsePathId = (path, kind) => {
     const id = Number(match[1]);
     return Number.isSafeInteger(id) ? id : undefined;
 };
+// Every name interpolated in the XML goes through the URDF identifier allowlist.
 const uniqueName = (raw, fallback, used) => {
     const base = (0, urdfNames_1.sanitizeUrdfName)(raw) || fallback;
-    if (!used.has(base)) {
-        used.add(base);
-        return base;
-    }
-    let suffix = 2;
-    while (used.has(`${base}_${suffix}`))
-        suffix++;
-    const name = `${base}_${suffix}`;
+    let name = base;
+    for (let suffix = 2; used.has(name); suffix++)
+        name = `${base}_${suffix}`;
     used.add(name);
     return name;
 };
@@ -122,9 +112,10 @@ function structureJointValue(item, model, jointId, key) {
 }
 function jointXml(name, type, parent, child, xyz, quat, details = "") {
     const rpy = (0, mjcfGeometry_1.quatToRpy)(quat).map(formatNumber).join(" ");
-    return `<joint name="${escapeAttribute(name)}" type="${type}"><parent link="${escapeAttribute(parent)}"/><child link="${escapeAttribute(child)}"/><origin xyz="${formatVec3(xyz)}" rpy="${rpy}"/>${details}</joint>`;
+    return `<joint name="${name}" type="${type}"><parent link="${parent}"/><child link="${child}"/><origin xyz="${formatVec3(xyz)}" rpy="${rpy}"/>${details}</joint>`;
 }
 /** Convert compiled MJCF. Free bases use the supplied qpos as their floating origin.
+ * Ball joints rotate relative to the captured orientation.
  * Scalar joints retain their qpos0 reference and use jointNames for pose and history. */
 function convertCompiledMJCFToURDF(model, structure, qpos = model.qpos0) {
     if (!Number.isSafeInteger(model.nbody) || model.nbody < 1 || !Number.isSafeInteger(model.njnt) || model.njnt < 0) {
@@ -154,8 +145,8 @@ function convertCompiledMJCFToURDF(model, structure, qpos = model.qpos0) {
     }
     for (let jointId = 0; jointId < model.njnt; jointId++) {
         const type = finiteAt(model.jnt_type, jointId);
-        if (type !== MJCF_FREE && type !== MJCF_HINGE && type !== MJCF_SLIDE) {
-            throw new Error(`Compiled MJCF joint ${jointStructure.get(jointId)?.name ?? jointId} has unsupported type ${type ?? "unknown"}; only free, hinge and slide joints are supported.`);
+        if (type !== MJCF_FREE && type !== MJCF_BALL && type !== MJCF_HINGE && type !== MJCF_SLIDE) {
+            throw new Error(`Compiled MJCF joint ${jointStructure.get(jointId)?.name ?? jointId} has unsupported type ${type ?? "unknown"}; only free, ball, hinge and slide joints are supported.`);
         }
         const bodyId = finiteAt(model.jnt_bodyid, jointId);
         if (bodyId === undefined || bodyId <= 0 || bodyId >= model.nbody) {
@@ -165,11 +156,12 @@ function convertCompiledMJCFToURDF(model, structure, qpos = model.qpos0) {
         ids.push(jointId);
         bodyJoints.set(bodyId, ids);
         const path = jointStructure.get(jointId)?.path ?? `joint/${jointId}`;
-        const sourceName = jointStructure.get(jointId)?.name ?? structure.freeJointNames?.[path] ?? `joint_${jointId}`;
+        const sourceName = jointStructure.get(jointId)?.name ?? structure.freeJointNames?.[path] ?? structure.ballJointNames?.[path] ?? `joint_${jointId}`;
         names.push(uniqueName(sourceName, `joint_${jointId}`, usedJointNames));
         if (type === MJCF_FREE)
             continue;
-        jointNames[path] = names[jointId];
+        if (type !== MJCF_BALL)
+            jointNames[path] = names[jointId];
         const pivot = structureJointValue(jointStructure.get(jointId), model, jointId, "pivot");
         if (!pivot)
             throw new Error(`Compiled MJCF joint ${sourceName} has an invalid pivot.`);
@@ -187,7 +179,7 @@ function convertCompiledMJCFToURDF(model, structure, qpos = model.qpos0) {
         const linkName = linkNames.get(bodyId);
         const inertial = inertiaXml(model, bodyId, pivot, linkName, warnings);
         const geometry = (0, mjcfGeometry_1.mjcfGeometry)(model, bodyId, pivot, meshAssets, warnings);
-        links.push(`<link name="${escapeAttribute(linkName)}">${inertial}${geometry}</link>`);
+        links.push(`<link name="${linkName}">${inertial}${geometry}</link>`);
     }
     const joints = [];
     for (let bodyId = 1; bodyId < model.nbody; bodyId++) {
@@ -225,7 +217,29 @@ function convertCompiledMJCFToURDF(model, structure, qpos = model.qpos0) {
             const last = jointId === ids[ids.length - 1];
             const child = last ? bodyName : uniqueName(`${bodyName}_joint_${jointId}`, `link_${jointId}`, usedLinkNames);
             if (!last)
-                links.push(`<link name="${escapeAttribute(child)}"/>`);
+                links.push(`<link name="${child}"/>`);
+            if (type === MJCF_BALL) {
+                const address = model.jnt_qposadr[jointId];
+                const rotation = Number.isInteger(address) && address >= 0 && readQuat(qpos, address);
+                if (!rotation)
+                    throw new Error(`Invalid ball joint qpos for ${jointName}: expected a nonzero wxyz quaternion.`);
+                // Rotate at the pivot, then expose local offsets from the captured pose.
+                const origin = subtract(add(bodyPosition, rotateByQuat(childPivot, bodyQuat)), parentPivot);
+                const orientation = multiplyQuats(bodyQuat, rotation);
+                for (const [suffix, axis] of [["yaw", "0 0 1"], ["pitch", "0 1 0"], ["roll", "1 0 0"]]) {
+                    const name = uniqueName(`${jointName}_${suffix}`, suffix, usedJointNames);
+                    const next = suffix === "roll" ? child : uniqueName(`${name}_link`, suffix, usedLinkNames);
+                    if (next !== child)
+                        links.push(`<link name="${next}"/>`);
+                    joints.push(jointXml(name, "continuous", parent, next, suffix === "yaw" ? origin : zero, suffix === "yaw" ? orientation : [1, 0, 0, 0], `<axis xyz="${axis}"/>`));
+                    parent = next;
+                }
+                warnings.push(`Ball joint "${jointName}" uses three local rotations from the captured pose. URDF cannot enforce a spherical cone limit.`);
+                parentPivot = childPivot;
+                bodyPosition = zero;
+                bodyQuat = [1, 0, 0, 0];
+                continue;
+            }
             const axis = structureJointValue(item, model, jointId, "axis");
             if (!axis || Math.hypot(...axis) < 1e-12)
                 throw new Error(`Compiled MJCF joint ${item?.name ?? jointId} has an invalid axis.`);
@@ -270,6 +284,6 @@ function convertCompiledMJCFToURDF(model, structure, qpos = model.qpos0) {
     }
     const rootName = linkNames.get(0) ?? "world";
     const robotName = uniqueName(`${rootName}_robot`, "mjcf_robot", new Set());
-    const urdf = `<?xml version="1.0" encoding="UTF-8"?>\n<robot name="${escapeAttribute(robotName)}">\n${links.map((xml) => `  ${xml}`).join("\n")}\n${joints.map((xml) => `  ${xml}`).join("\n")}\n</robot>`;
+    const urdf = `<?xml version="1.0" encoding="UTF-8"?>\n<robot name="${robotName}">\n${links.map((xml) => `  ${xml}`).join("\n")}\n${joints.map((xml) => `  ${xml}`).join("\n")}\n</robot>`;
     return { urdf, jointNames, meshAssets, report: { warnings } };
 }

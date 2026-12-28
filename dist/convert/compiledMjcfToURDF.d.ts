@@ -34,6 +34,7 @@ export interface CompiledMJCFJoint {
 export interface CompiledMJCFStructure {
     /** Free-joint names retained for pose conversion; excluded from scalar joint controls. */
     freeJointNames?: Readonly<Record<string, string>>;
+    ballJointNames?: Readonly<Record<string, string>>;
     links: readonly CompiledMJCFLink[];
     joints: readonly CompiledMJCFJoint[];
 }
@@ -46,5 +47,6 @@ export interface CompiledMJCFConversionResult {
     };
 }
 /** Convert compiled MJCF. Free bases use the supplied qpos as their floating origin.
+ * Ball joints rotate relative to the captured orientation.
  * Scalar joints retain their qpos0 reference and use jointNames for pose and history. */
 export declare function convertCompiledMJCFToURDF(model: CompiledMJCFModel, structure: CompiledMJCFStructure, qpos?: ArrayLike<number>): CompiledMJCFConversionResult;

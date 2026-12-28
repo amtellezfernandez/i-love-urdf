@@ -6,6 +6,7 @@ import { browserLib, lib } from "./helpers/loadDist.mjs";
 const HINGE = 3;
 const SLIDE = 2;
 const FREE = 0;
+const BALL = 1;
 const MESH = 7;
 
 function makeCompiledModel({ bodies, joints = [], geoms = [], meshes = [] }) {
@@ -13,8 +14,8 @@ function makeCompiledModel({ bodies, joints = [], geoms = [], meshes = [] }) {
   let qposAddress = 0;
   const jointQpos = joints.map((joint) => {
     const address = qposAddress;
-    qpos0.push(...(joint.qpos0 ?? (joint.type === FREE ? [0, 0, 0, 1, 0, 0, 0] : [0])));
-    qposAddress += joint.type === FREE ? 7 : 1;
+    qpos0.push(...(joint.qpos0 ?? (joint.type === FREE ? [0, 0, 0, 1, 0, 0, 0] : joint.type === BALL ? [1, 0, 0, 0] : [0])));
+    qposAddress = qpos0.length;
     return address;
   });
   const model = {
@@ -257,7 +258,7 @@ test("converts a free joint to a floating URDF joint and excludes it from jointN
   assert.ok(Math.abs(Number(liveJoint?.querySelector("origin")?.getAttribute("rpy")?.split(" ")[2]) - Math.PI / 2) < 1e-9);
 });
 
-test("rejects malformed free joint qpos and unsupported ball joints", () => {
+test("rejects malformed free joint qpos and malformed ball rotations", () => {
   const malformed = makeCompiledModel({
     bodies: [{ name: "world", parentId: 0 }, { name: "floating", parentId: 0 }],
     joints: [{ name: "free_root", bodyId: 1, type: FREE, qpos0: [0, 0, Number.NaN, 1, 0, 0, 0] }],
@@ -268,7 +269,9 @@ test("rejects malformed free joint qpos and unsupported ball joints", () => {
     bodies: [{ name: "world", parentId: 0 }, { name: "ball_link", parentId: 0 }],
     joints: [{ name: "ball_joint", bodyId: 1, type: 1 }],
   });
-  assert.throws(() => browserLib.convertCompiledMJCFToURDF(ball.model, ball.structure), /unsupported.*joint|joint.*unsupported|ball/i);
+  for (const pose of [[0, 0, 0, 0], [1, NaN, 0, 0], [1, 0, 0]]) {
+    assert.throws(() => browserLib.convertCompiledMJCFToURDF(ball.model, ball.structure, pose), /Invalid ball joint qpos/);
+  }
 });
 
 test("exports compiled mesh geometry as an STL asset", () => {
@@ -290,4 +293,32 @@ test("exports compiled mesh geometry as an STL asset", () => {
   assert.ok(bytes instanceof Uint8Array);
   assert.ok(bytes.byteLength >= 84);
   assert.equal(new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(80, true), 1);
+});
+
+test("ball axes share a pivot and retain the live orientation without stealing scalar names", () => {
+  const { model, structure } = makeCompiledModel({
+    bodies: [{ name: "world", parentId: 0 }, { name: "arm", parentId: 0 }, { name: "socket_pitch_link", parentId: 1 }],
+    joints: [
+      { name: "socket", type: BALL, bodyId: 1, pivot: [0.2, 0, 0] },
+      { name: "socket_yaw", type: HINGE, bodyId: 2 },
+    ],
+    geoms: [{ type: 6, bodyId: 1 }],
+  });
+  structure.ballJointNames = { "joint/0": "socket" };
+  const convert = pose => browserLib.convertCompiledMJCFToURDF(model, structure, pose);
+  const result = convert([1, 1, 0, 0, 0.4]);
+  const doc = parseOutput(result);
+  assert.deepEqual(result.jointNames, { "joint/1": "socket_yaw" });
+  const axes = ["socket_yaw_2", "socket_pitch", "socket_roll"].map(name => doc.querySelector(`joint[name="${name}"]`));
+  assert.deepEqual(axes.map(j => j.getAttribute("type")), Array(3).fill("continuous"));
+  assert.deepEqual(axes.map(j => j.querySelector("axis").getAttribute("xyz")), ["0 0 1", "0 1 0", "1 0 0"]);
+  assert.deepEqual(axes.map(j => j.querySelector("origin").getAttribute("xyz")), ["0.2 0 0", "0 0 0", "0 0 0"]);
+  assert.equal(axes[1].querySelector("child").getAttribute("link"), "socket_pitch_link_2");
+  assert.equal(axes[2].querySelector("child").getAttribute("link"), "arm");
+  assert.ok(doc.querySelector('link[name="arm"] visual'));
+  assert.match(result.report.warnings.join(" "), /cone limit/);
+  const rpy = document => document.querySelector('joint[name="socket_yaw_2"] origin').getAttribute("rpy").split(" ").map(Number);
+  assert.deepEqual(rpy(parseOutput(convert())), [0, 0, 0]);
+  assert.deepEqual(rpy(doc), [1.570796326795, 0, 0]);
+  assert.deepEqual(rpy(parseOutput(convert([1, 0, 1, 0, 0]))), [0, 1.570796326795, 0]);
 });
